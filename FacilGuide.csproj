@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>FacilGuide</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Arnaud Leroy</Authors>
+    <Description>Multilingual tech guide utilities in 5 languages.</Description>
+    <PackageProjectUrl>https://facil.guide</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/arnaudleroy-studio/facilguide-dotnet</RepositoryUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>guides multilingual seniors</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>
