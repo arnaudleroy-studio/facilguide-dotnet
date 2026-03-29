@@ -1,15 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <PackageId>FacilGuide</PackageId>
     <Version>0.1.0</Version>
     <Authors>Arnaud Leroy</Authors>
-    <Description>Multilingual tech guide utilities in 5 languages.</Description>
+    <Description>Official .NET library for Facil.guide, a multilingual tech guide platform for seniors. Includes language detection, translation store with fallback, hreflang tag generation for SEO, and accessibility scoring for senior-friendly content.</Description>
     <PackageProjectUrl>https://facil.guide</PackageProjectUrl>
     <RepositoryUrl>https://github.com/arnaudleroy-studio/facilguide-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageTags>guides multilingual seniors</PackageTags>
+    <PackageTags>multilingual;translation;accessibility;seniors;i18n;hreflang;seo;guides</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Copyright>Copyright (c) 2026 Facil.guide</Copyright>
   </PropertyGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
