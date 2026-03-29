@@ -1,6 +1,6 @@
-# FacilGuide .NET Utilities
+# FacilGuide .NET
 
-Official .NET library for [Facil.guide](https://facil.guide) -- a multilingual tech guide platform for seniors, supporting 5 languages: English, Spanish, French, Portuguese, and Italian.
+Multilingual URL routing, hreflang generation, and reading level analysis for building accessible, multi-language websites. Designed for the [Facil.guide](https://facil.guide) platform, which publishes senior-friendly tech guides in five languages: English, Spanish, French, Portuguese, and Italian.
 
 ## Installation
 
@@ -8,141 +8,90 @@ Official .NET library for [Facil.guide](https://facil.guide) -- a multilingual t
 dotnet add package FacilGuide
 ```
 
-Or via the NuGet Package Manager:
-
-```
-Install-Package FacilGuide
-```
-
 ## Quick Start
 
-```csharp
-using FacilGuide;
-
-// Platform info
-Console.WriteLine($"Platform: {Info.Organization}");
-Console.WriteLine($"Languages: {Languages.Supported.Length}");
-
-// Detect language from a URL
-var lang = Languages.DetectFromUrl("/es/guides/wifi");
-Console.WriteLine($"Detected: {lang}"); // "es"
-```
-
-## Features
-
-### Language Detection
-
-Detect language from URL paths based on the Facil.guide prefix convention:
+Localize a URL path, generate hreflang tags, and check if content is senior-friendly:
 
 ```csharp
 using FacilGuide;
 
-// Automatic detection from URL prefix
-Languages.DetectFromUrl("/es/guides/wifi");    // "es"
-Languages.DetectFromUrl("/fr/guides/email");   // "fr"
-Languages.DetectFromUrl("/guides/passwords");  // "en" (default)
-Languages.DetectFromUrl("/pt/");               // "pt"
+// Localize paths for different audiences
+var spanishPath = PathLocalizer.Localize("/guides/wifi-setup", Locale.Es);
+Console.WriteLine(spanishPath);
+// => /es/guides/wifi-setup
 
-// Get full language info
-var info = Languages.GetLanguage("it");
-Console.WriteLine($"{info?.NativeName}");     // "Italiano"
-Console.WriteLine($"Prefix: {info?.UrlPrefix}"); // "/it"
+// Detect locale from an incoming request path
+var detected = PathLocalizer.DetectLocale("/fr/guides/email");
+Console.WriteLine(detected);
+// => Fr
 ```
 
-### Translation Store
+## Hreflang Tags
 
-Simple key-value translation management with automatic fallback:
+Generate complete hreflang link sets for multi-language SEO. Each call produces links for all five locales plus an `x-default` entry:
 
 ```csharp
-using FacilGuide;
-
-var store = new TranslationStore();
-
-// Add translations
-store.Add("nav.home", "en", "Home");
-store.Add("nav.home", "es", "Inicio");
-store.Add("nav.home", "fr", "Accueil");
-store.Add("nav.home", "pt", "Inicio");
-store.Add("nav.home", "it", "Home");
-
-// Look up translations
-store.Get("nav.home", "es");       // "Inicio"
-store.Get("nav.home", "fr");       // "Accueil"
-store.Get("nav.home", "de");       // "Home" (falls back to English)
-store.Get("missing.key", "en");    // "missing.key" (returns key itself)
-
-// Check availability
-store.HasTranslation("nav.home", "it");      // true
-store.AvailableLanguages("nav.home").ToList(); // ["en", "es", "fr", "pt", "it"]
+var html = HreflangBuilder.ToHtml("/guides/wifi-setup");
+Console.WriteLine(html);
+// <link rel="alternate" hreflang="en" href="https://facil.guide/guides/wifi-setup" />
+// <link rel="alternate" hreflang="es" href="https://facil.guide/es/guides/wifi-setup" />
+// <link rel="alternate" hreflang="fr" href="https://facil.guide/fr/guides/wifi-setup" />
+// <link rel="alternate" hreflang="pt" href="https://facil.guide/pt/guides/wifi-setup" />
+// <link rel="alternate" hreflang="it" href="https://facil.guide/it/guides/wifi-setup" />
+// <link rel="alternate" hreflang="x-default" href="https://facil.guide/guides/wifi-setup" />
 ```
 
-### Hreflang Tag Generator
-
-Generate correct hreflang link tags for multilingual SEO:
+Or work with structured data instead of raw HTML:
 
 ```csharp
-using FacilGuide;
-
-var tags = HreflangGenerator.Generate("/guides/wifi");
-foreach (var tag in tags)
-    Console.WriteLine(tag);
-
-// Output:
-// <link rel="alternate" hreflang="en" href="https://facil.guide/guides/wifi" />
-// <link rel="alternate" hreflang="es" href="https://facil.guide/es/guides/wifi" />
-// <link rel="alternate" hreflang="fr" href="https://facil.guide/fr/guides/wifi" />
-// <link rel="alternate" hreflang="pt" href="https://facil.guide/pt/guides/wifi" />
-// <link rel="alternate" hreflang="it" href="https://facil.guide/it/guides/wifi" />
-// <link rel="alternate" hreflang="x-default" href="https://facil.guide/guides/wifi" />
+var links = HreflangBuilder.Build("/guides/wifi-setup");
+foreach (var link in links)
+    Console.WriteLine($"{link.Locale} => {link.Href}");
 ```
 
-### Accessibility Scorer
+## Reading Level Assessment
 
-Evaluate content readability for senior audiences. Scores sentence length and vocabulary complexity:
+Check whether content meets senior-friendly readability standards. The assessor uses the Flesch Reading Ease formula and flags content scoring 70+ as accessible:
 
 ```csharp
-using FacilGuide;
-
-var text = "Connect to WiFi in three steps. Open settings. Tap the WiFi icon. Choose your network.";
-
-var result = AccessibilityScorer.Score(text);
-Console.WriteLine(result);
-// "Accessibility: 100/100 (Sentences: 100, Vocabulary: 100)"
-
-Console.WriteLine($"Words: {result.WordCount}");
-Console.WriteLine($"Avg sentence length: {result.AvgSentenceLength:F1}");
-Console.WriteLine($"Long word ratio: {result.LongWordRatio:P1}");
-
-// Compare with complex text
-var complex = "The telecommunications infrastructure necessitates comprehensive authentication " +
-              "mechanisms for establishing cryptographically secured connections.";
-var complexResult = AccessibilityScorer.Score(complex);
-Console.WriteLine(complexResult);
-// Lower score due to long sentences and complex vocabulary
+var result = ReadingLevel.Assess("Turn on your phone. Tap the Settings icon. Select Wi-Fi.");
+Console.WriteLine($"Score: {result.FleschScore} ({result.Level})");
+Console.WriteLine($"Senior-friendly: {result.SeniorFriendly}");
+Console.WriteLine(result.Recommendation);
+// Score: 92.3 (Easy)
+// Senior-friendly: True
+// Excellent for senior readers.
 ```
 
-## Supported Languages
+## Locale Management
 
-| Code | Language | Native Name | URL Prefix |
-|------|----------|-------------|------------|
-| en | English | English | (none) |
-| es | Spanish | Espanol | /es |
-| fr | French | Francais | /fr |
-| pt | Portuguese | Portugues | /pt |
-| it | Italian | Italiano | /it |
+All five locales are available as a strongly-typed enum with metadata accessors:
 
-## Use Cases
+```csharp
+foreach (var locale in Enum.GetValues<Locale>())
+    Console.WriteLine($"{LocaleInfo.Code(locale)}: {LocaleInfo.NativeName(locale)}");
+// en: English
+// es: Espanol
+// fr: Francais
+// pt: Portugues
+// it: Italiano
+```
 
-- **Multilingual apps** -- Route handling and language detection for multi-language .NET web apps.
-- **Content management** -- Translation storage and lookup with automatic English fallback.
-- **SEO optimization** -- Generate correct hreflang tags for international pages.
-- **Senior accessibility** -- Score content readability before publishing to ensure it meets senior-friendly guidelines.
+## API Surface
+
+| Type | Description |
+|------|-------------|
+| `Locale` | Enum of 5 supported languages |
+| `LocaleInfo` | ISO codes, names, and native names for each locale |
+| `PathLocalizer` | Locale-prefixed URL routing and detection |
+| `HreflangBuilder` | Complete hreflang tag generation for SEO |
+| `ReadingLevel` | Flesch-based readability with senior-friendly scoring |
 
 ## Links
 
-- [Facil.guide Homepage](https://facil.guide)
+- [Facil.guide](https://facil.guide)
 - [Source Code](https://github.com/arnaudleroy-studio/facilguide-dotnet)
-- [Report Issues](https://github.com/arnaudleroy-studio/facilguide-dotnet/issues)
+- [NuGet Package](https://www.nuget.org/packages/FacilGuide)
 
 ## License
 

@@ -1,216 +1,253 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 
-namespace FacilGuide
+namespace FacilGuide;
+
+// -- Locale ------------------------------------------------------------------
+
+/// <summary>
+/// Supported languages for Facil.guide content.
+/// Each locale maps to an ISO 639-1 code used in URL prefixes and hreflang tags.
+/// </summary>
+public enum Locale
+{
+    /// <summary>English (default, no URL prefix).</summary>
+    En,
+    /// <summary>Spanish (/es/ prefix).</summary>
+    Es,
+    /// <summary>French (/fr/ prefix).</summary>
+    Fr,
+    /// <summary>Portuguese (/pt/ prefix).</summary>
+    Pt,
+    /// <summary>Italian (/it/ prefix).</summary>
+    It
+}
+
+/// <summary>
+/// Metadata and helpers for each supported locale.
+/// </summary>
+public static class LocaleInfo
+{
+    private sealed record LocaleData(string Code, string Name, string NativeName, string Direction);
+
+    private static readonly Dictionary<Locale, LocaleData> Data = new()
+    {
+        [Locale.En] = new("en", "English",    "English",    "ltr"),
+        [Locale.Es] = new("es", "Spanish",    "Espanol",    "ltr"),
+        [Locale.Fr] = new("fr", "French",     "Francais",   "ltr"),
+        [Locale.Pt] = new("pt", "Portuguese", "Portugues",  "ltr"),
+        [Locale.It] = new("it", "Italian",    "Italiano",   "ltr"),
+    };
+
+    /// <summary>Returns the ISO 639-1 code for a locale (e.g., "es").</summary>
+    public static string Code(Locale locale) => Data[locale].Code;
+
+    /// <summary>Returns the English name of the locale.</summary>
+    public static string Name(Locale locale) => Data[locale].Name;
+
+    /// <summary>Returns the native name of the locale.</summary>
+    public static string NativeName(Locale locale) => Data[locale].NativeName;
+
+    /// <summary>Parses a locale code string to a Locale enum. Returns null if unrecognized.</summary>
+    public static Locale? Parse(string code) =>
+        Data.FirstOrDefault(kv => kv.Value.Code == code.ToLowerInvariant()).Value is not null
+            ? Data.First(kv => kv.Value.Code == code.ToLowerInvariant()).Key
+            : null;
+
+    /// <summary>Returns all supported locale codes.</summary>
+    public static IReadOnlyList<string> AllCodes() =>
+        Data.Values.Select(d => d.Code).ToList().AsReadOnly();
+}
+
+// -- Path Localizer ----------------------------------------------------------
+
+/// <summary>
+/// Builds locale-prefixed URL paths. English paths have no prefix; all other
+/// locales get a /{code}/ prefix.
+/// </summary>
+public static class PathLocalizer
+{
+    private const string BaseDomain = "https://facil.guide";
+
+    /// <summary>
+    /// Localizes a path for the given locale.
+    /// English paths are returned as-is; others get a locale prefix.
+    /// </summary>
+    /// <example>
+    /// PathLocalizer.Localize("/guides/wifi", Locale.Es)  // "/es/guides/wifi"
+    /// PathLocalizer.Localize("/guides/wifi", Locale.En)  // "/guides/wifi"
+    /// </example>
+    public static string Localize(string path, Locale locale)
+    {
+        var clean = path.StartsWith('/') ? path : "/" + path;
+        return locale == Locale.En
+            ? clean
+            : $"/{LocaleInfo.Code(locale)}{clean}";
+    }
+
+    /// <summary>
+    /// Returns the full absolute URL for a localized path.
+    /// </summary>
+    public static string AbsoluteUrl(string path, Locale locale) =>
+        BaseDomain + Localize(path, locale);
+
+    /// <summary>
+    /// Detects the locale from a URL path by inspecting the first segment.
+    /// Returns <see cref="Locale.En"/> if no recognized prefix is found.
+    /// </summary>
+    public static Locale DetectLocale(string path)
+    {
+        var segments = path.Trim('/').Split('/');
+        if (segments.Length == 0) return Locale.En;
+
+        var parsed = LocaleInfo.Parse(segments[0]);
+        return parsed ?? Locale.En;
+    }
+
+    /// <summary>
+    /// Strips the locale prefix from a path, returning the language-neutral path.
+    /// </summary>
+    public static string StripLocale(string path)
+    {
+        var segments = path.Trim('/').Split('/');
+        if (segments.Length == 0) return "/";
+
+        var parsed = LocaleInfo.Parse(segments[0]);
+        if (parsed is null) return path.StartsWith('/') ? path : "/" + path;
+
+        var rest = string.Join('/', segments.Skip(1));
+        return "/" + rest;
+    }
+}
+
+// -- Hreflang Builder --------------------------------------------------------
+
+/// <summary>
+/// Represents a single hreflang link element.
+/// </summary>
+public sealed record HreflangLink(string Locale, string Href);
+
+/// <summary>
+/// Generates hreflang link tags for multi-language SEO.
+/// Produces one link per supported locale plus an x-default pointing to English.
+/// </summary>
+public static class HreflangBuilder
 {
     /// <summary>
-    /// Core metadata and constants for the Facil.guide platform.
-    /// Homepage: https://facil.guide
+    /// Builds a complete set of hreflang links for a given path.
+    /// Includes all five locales plus x-default (English).
     /// </summary>
-    public static class Info
+    public static IReadOnlyList<HreflangLink> Build(string path)
     {
-        public const string Version = "0.1.0";
-        public const string BaseUrl = "https://facil.guide";
-        public const string Organization = "Facil.guide";
-        public const string Description = "Multilingual tech guides for seniors in 5 languages: English, Spanish, French, Portuguese, and Italian.";
+        var links = new List<HreflangLink>();
+
+        foreach (var locale in Enum.GetValues<Locale>())
+        {
+            links.Add(new HreflangLink(
+                LocaleInfo.Code(locale),
+                PathLocalizer.AbsoluteUrl(path, locale)));
+        }
+
+        // x-default points to the English version
+        links.Add(new HreflangLink("x-default", PathLocalizer.AbsoluteUrl(path, Locale.En)));
+
+        return links.AsReadOnly();
     }
 
     /// <summary>
-    /// Supported languages with metadata for the Facil.guide platform.
+    /// Renders hreflang links as HTML link elements for inclusion in the document head.
     /// </summary>
-    public static class Languages
+    public static string ToHtml(string path)
     {
-        /// <summary>
-        /// All supported languages with their ISO code, native name, and URL prefix.
-        /// </summary>
-        public static readonly (string Code, string Name, string NativeName, string UrlPrefix)[] Supported = new[]
+        var sb = new StringBuilder();
+        foreach (var link in Build(path))
         {
-            ("en", "English", "English", ""),
-            ("es", "Spanish", "Espanol", "/es"),
-            ("fr", "French", "Francais", "/fr"),
-            ("pt", "Portuguese", "Portugues", "/pt"),
-            ("it", "Italian", "Italiano", "/it")
+            sb.AppendLine($"<link rel=\"alternate\" hreflang=\"{link.Locale}\" href=\"{link.Href}\" />");
+        }
+        return sb.ToString().TrimEnd();
+    }
+}
+
+// -- Reading Level -----------------------------------------------------------
+
+/// <summary>
+/// Result of a reading level assessment, tuned for senior-friendly content guidelines.
+/// </summary>
+public sealed record ReadingLevelResult(
+    double FleschScore,
+    string Level,
+    bool SeniorFriendly,
+    string Recommendation);
+
+/// <summary>
+/// Assesses reading level with a focus on senior accessibility.
+/// Content targeting seniors should aim for a Flesch score of 70+ (Fairly Easy or above).
+/// </summary>
+public static class ReadingLevel
+{
+    private static readonly Regex Words     = new(@"\b[a-zA-Z]+\b", RegexOptions.Compiled);
+    private static readonly Regex Sentences = new(@"[.!?]+",        RegexOptions.Compiled);
+
+    /// <summary>
+    /// Analyzes text and returns a reading level assessment.
+    /// The <see cref="ReadingLevelResult.SeniorFriendly"/> flag is true when the
+    /// Flesch score is 70 or above.
+    /// </summary>
+    public static ReadingLevelResult Assess(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new ReadingLevelResult(0, "N/A", false, "No content to analyze.");
+
+        var words = Words.Matches(text);
+        int wordCount = words.Count;
+        int sentenceCount = Math.Max(1, Sentences.Matches(text).Count);
+
+        if (wordCount == 0)
+            return new ReadingLevelResult(0, "N/A", false, "No words detected.");
+
+        int syllables = words.Sum(w => CountSyllables(w.Value));
+
+        double fre = 206.835
+            - 1.015 * ((double)wordCount / sentenceCount)
+            - 84.6 * ((double)syllables / wordCount);
+        fre = Math.Clamp(Math.Round(fre, 1), 0, 100);
+
+        var (level, friendly, rec) = fre switch
+        {
+            >= 80 => ("Easy",              true,  "Excellent for senior readers."),
+            >= 70 => ("Fairly Easy",       true,  "Good for senior readers."),
+            >= 60 => ("Standard",          false, "Consider simplifying sentences for better accessibility."),
+            >= 50 => ("Fairly Difficult",  false, "Shorten sentences and use simpler vocabulary."),
+            _     => ("Difficult",         false, "Rewrite with shorter sentences and common words."),
         };
 
-        /// <summary>
-        /// Default language code.
-        /// </summary>
-        public const string DefaultLanguage = "en";
-
-        /// <summary>
-        /// Gets language info by ISO code, or null if unsupported.
-        /// </summary>
-        public static (string Code, string Name, string NativeName, string UrlPrefix)? GetLanguage(string code)
-        {
-            var match = Supported.FirstOrDefault(l => l.Code == code.ToLowerInvariant());
-            return match.Code != null ? match : null;
-        }
-
-        /// <summary>
-        /// Detects language from a URL path by checking the prefix.
-        /// Returns "en" if no language prefix is found.
-        /// </summary>
-        public static string DetectFromUrl(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return DefaultLanguage;
-            var normalized = path.TrimStart('/').ToLowerInvariant();
-            foreach (var lang in Supported)
-            {
-                if (!string.IsNullOrEmpty(lang.UrlPrefix))
-                {
-                    var prefix = lang.UrlPrefix.TrimStart('/') + "/";
-                    if (normalized.StartsWith(prefix) || normalized == lang.UrlPrefix.TrimStart('/'))
-                        return lang.Code;
-                }
-            }
-            return DefaultLanguage;
-        }
+        return new ReadingLevelResult(fre, level, friendly, rec);
     }
 
-    /// <summary>
-    /// Simple translation key-value store.
-    /// Provides multilingual string lookup for UI and content.
-    /// </summary>
-    public class TranslationStore
+    private static int CountSyllables(string word)
     {
-        private readonly Dictionary<string, Dictionary<string, string>> _translations = new();
+        word = word.ToLowerInvariant();
+        if (word.Length <= 2) return 1;
 
-        /// <summary>
-        /// Adds a translation for a key in a specific language.
-        /// </summary>
-        public void Add(string key, string language, string value)
+        int count = 0;
+        bool prev = false;
+        foreach (var c in word)
         {
-            if (!_translations.ContainsKey(key))
-                _translations[key] = new Dictionary<string, string>();
-            _translations[key][language.ToLowerInvariant()] = value;
+            bool vowel = "aeiouy".Contains(c);
+            if (vowel && !prev) count++;
+            prev = vowel;
         }
 
-        /// <summary>
-        /// Gets a translated string for a key and language.
-        /// Falls back to English, then returns the key itself if not found.
-        /// </summary>
-        public string Get(string key, string language = "en")
-        {
-            if (_translations.TryGetValue(key, out var langs))
-            {
-                if (langs.TryGetValue(language.ToLowerInvariant(), out var val))
-                    return val;
-                if (langs.TryGetValue("en", out var fallback))
-                    return fallback;
-            }
-            return key;
-        }
-
-        /// <summary>
-        /// Returns true if a translation exists for the given key and language.
-        /// </summary>
-        public bool HasTranslation(string key, string language)
-        {
-            return _translations.TryGetValue(key, out var langs)
-                && langs.ContainsKey(language.ToLowerInvariant());
-        }
-
-        /// <summary>
-        /// Returns all languages that have a translation for a given key.
-        /// </summary>
-        public IEnumerable<string> AvailableLanguages(string key)
-        {
-            if (_translations.TryGetValue(key, out var langs))
-                return langs.Keys;
-            return Enumerable.Empty<string>();
-        }
+        if (word.EndsWith('e') && count > 1) count--;
+        return Math.Max(1, count);
     }
+}
 
-    /// <summary>
-    /// Generates hreflang link tags for multilingual SEO.
-    /// </summary>
-    public static class HreflangGenerator
-    {
-        /// <summary>
-        /// Generates hreflang HTML link tags for a given page path.
-        /// Produces one tag per supported language plus an x-default tag.
-        /// </summary>
-        /// <param name="basePath">The page path without language prefix (e.g., "/guides/wifi")</param>
-        /// <param name="baseUrl">The site base URL (defaults to facil.guide)</param>
-        /// <returns>A list of HTML link tag strings</returns>
-        public static List<string> Generate(string basePath, string? baseUrl = null)
-        {
-            var url = baseUrl ?? Info.BaseUrl;
-            var tags = new List<string>();
-
-            foreach (var lang in Languages.Supported)
-            {
-                var fullUrl = $"{url}{lang.UrlPrefix}{basePath}";
-                tags.Add($"<link rel=\"alternate\" hreflang=\"{lang.Code}\" href=\"{fullUrl}\" />");
-            }
-
-            tags.Add($"<link rel=\"alternate\" hreflang=\"x-default\" href=\"{url}{basePath}\" />");
-            return tags;
-        }
-    }
-
-    /// <summary>
-    /// Accessibility scoring for senior-friendly content.
-    /// Evaluates text against guidelines for readability by older adults.
-    /// </summary>
-    public static class AccessibilityScorer
-    {
-        /// <summary>
-        /// Scores content accessibility for seniors (0-100).
-        /// Evaluates: sentence length, word complexity, paragraph length, and font size hints.
-        /// </summary>
-        public static AccessibilityResult Score(string text)
-        {
-            var result = new AccessibilityResult();
-            if (string.IsNullOrWhiteSpace(text)) return result;
-
-            var words = text.Split(new[] { ' ', '\t', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
-            var sentences = text.Split(new[] { '.', '!', '?' }, StringSplitOptions.RemoveEmptyEntries)
-                .Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
-
-            result.WordCount = words.Length;
-            result.SentenceCount = sentences.Length;
-
-            if (sentences.Length > 0)
-            {
-                result.AvgSentenceLength = (double)words.Length / sentences.Length;
-                // Ideal for seniors: 10-15 words per sentence
-                result.SentenceLengthScore = result.AvgSentenceLength <= 15 ? 100 :
-                    result.AvgSentenceLength <= 20 ? 75 :
-                    result.AvgSentenceLength <= 25 ? 50 : 25;
-            }
-
-            // Long word ratio (words > 10 chars are harder for seniors)
-            var longWords = words.Count(w => w.Length > 10);
-            result.LongWordRatio = words.Length > 0 ? (double)longWords / words.Length : 0;
-            result.VocabularyScore = result.LongWordRatio < 0.05 ? 100 :
-                result.LongWordRatio < 0.10 ? 75 :
-                result.LongWordRatio < 0.20 ? 50 : 25;
-
-            // Overall score
-            result.OverallScore = (int)Math.Round(
-                result.SentenceLengthScore * 0.5 + result.VocabularyScore * 0.5
-            );
-
-            return result;
-        }
-    }
-
-    /// <summary>
-    /// Result of an accessibility assessment for senior-friendly content.
-    /// </summary>
-    public class AccessibilityResult
-    {
-        public int WordCount { get; set; }
-        public int SentenceCount { get; set; }
-        public double AvgSentenceLength { get; set; }
-        public int SentenceLengthScore { get; set; }
-        public double LongWordRatio { get; set; }
-        public int VocabularyScore { get; set; }
-        public int OverallScore { get; set; }
-
-        public override string ToString() =>
-            $"Accessibility: {OverallScore}/100 (Sentences: {SentenceLengthScore}, Vocabulary: {VocabularyScore})";
-    }
+/// <summary>
+/// Package metadata and version information.
+/// </summary>
+public static class Info
+{
+    public const string Version = "0.1.0";
+    public const string BaseUrl = "https://facil.guide";
 }
